@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Miyawaki Forest Defender</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+      background: #0f172a;
+      color: #f8fafc;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      min-height: 100vh;
+      padding: 20px;
+    }
+    h1 { margin-bottom: 4px; color: #4ade80; font-size: 2rem; }
+    .subtitle { margin-bottom: 16px; font-size: 0.9rem; color: #94a3b8; }
+    
+    #dashboard {
+      display: flex;
+      gap: 30px;
+      background: #1e293b;
+      padding: 12px 30px;
+      border-radius: 12px;
+      margin-bottom: 16px;
+      border: 1px solid #334155;
+      box-shadow: 0 10px 15px -3px rgba(0,0,0,0.3);
+    }
+    .stat { text-align: center; }
+    .stat-val { font-size: 1.5rem; font-weight: 800; color: #4ade80; }
+    .stat-lbl { font-size: 0.7rem; text-transform: uppercase; letter-spacing: 1px; color: #94a3b8; }
+    
+    #game-container {
+      position: relative;
+      border: 3px solid #334155;
+      border-radius: 12px;
+      overflow: hidden;
+      box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.5);
+    }
+    canvas { background: #2d1f16; display: block; }
+    
+    .overlay {
+      position: absolute;
+      top: 0; left: 0; width: 100%; height: 100%;
+      background: rgba(15, 23, 42, 0.9);
+      backdrop-filter: blur(4px);
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      align-items: center;
+      padding: 24px;
+      text-align: center;
+    }
+    .btn {
+      background: #22c55e;
+      color: #fff;
+      border: none;
+      padding: 12px 28px;
+      font-size: 1rem;
+      font-weight: 700;
+      border-radius: 8px;
+      cursor: pointer;
+      margin-top: 16px;
+      transition: all 0.2s;
+    }
+    .btn:hover { background: #16a34a; transform: translateY(-1px); }
+    
+    #leaderboard {
+      margin-top: 16px;
+      width: 100%;
+      max-width: 320px;
+      background: #1e293b;
+      border: 1px solid #334155;
+      border-radius: 8px;
+      padding: 12px;
+    }
+    .lb-row { display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid #334155; font-size: 0.85rem; }
+    .lb-row:last-child { border-bottom: none; }
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+
+  <h1>Miyawaki Forest Defender</h1>
+  <div class="subtitle">WASD / Arrows to Move | SPACE to Plant Trees | Dodge Bulldozers</div>
+
+  <div id="dashboard">
+    <div class="stat"><div class="stat-val" id="score">0</div><div class="stat-lbl">Score</div></div>
+    <div class="stat"><div class="stat-val" id="trees">0</div><div class="stat-lbl">Trees</div></div>
+    <div class="stat"><div class="stat-val" id="players">48/50</div><div class="stat-lbl">Lobby Active</div></div>
+  </div>
+
+  <div id="game-container">
+    <canvas id="canvas" width="700" height="450"></canvas>
+    
+    <div id="start-overlay" class="overlay">
+      <h2 style="font-size: 1.6rem; color: #4ade80; margin-bottom: 8px;">Plant the Forest, Dodge the Dozers</h2>
+      <p style="font-size: 0.9rem; color: #cbd5e1; max-width: 400px;">
+        Grow a dense Miyawaki micro-forest. One collision turns the field into barren ground!
+      </p>
+      <button class="btn" id="start-btn">Start Attempt</button>
+    </div>
+
+    <div id="gameover-overlay" class="overlay hidden">
+      <h2 style="color: #f87171; font-size: 1.6rem;">BARREN LAND CREATED</h2>
+      <p style="margin: 8px 0; color: #cbd5e1;">Final Score: <span id="final-score" style="color: #4ade80; font-weight: bold;">0</span></p>
+      
+      <div id="leaderboard">
+        <h4 style="margin-bottom: 8px; color: #94a3b8; font-size: 0.8rem; text-transform: uppercase;">Session Leaderboard</h4>
+        <div class="lb-row"><span>1. EcoArchitect_99</span><span>540 pts</span></div>
+        <div class="lb-row"><span>2. ForestRanger</span><span>390 pts</span></div>
+        <div class="lb-row"><span>3. You (Current)</span><span id="lb-your-score">0 pts</span></div>
+        <div class="lb-row"><span>4. GreenFuture</span><span>210 pts</span></div>
+      </div>
+      <p style="font-size: 0.75rem; color: #64748b; margin-top: 12px;">Single attempt registered for this session.</p>
+    </div>
+  </div>
+
+  <script>
+    const canvas = document.getElementById('canvas');
+    const ctx = canvas.getContext('2d');
+    
+    // Vector SVG Graphics
+    const treeSVG = new Image();
+    treeSVG.src = 'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><circle cx="50" cy="45" r="35" fill="%2315803d"/><circle cx="35" cy="35" r="22" fill="%2322c55e"/><circle cx="65" cy="40" r="20" fill="%234ade80"/><rect x="44" y="65" width="12" height="25" rx="3" fill="%2378350f"/></svg>';
+
+    const dozerSVG = new Image();
+    dozerSVG.src = 'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 80"><rect x="20" y="25" width="60" height="35" rx="5" fill="%23eab308"/><rect x="10" y="55" width="80" height="18" rx="9" fill="%23334155"/><rect x="75" y="15" width="10" height="45" fill="%23ef4444"/><rect x="85" y="10" width="8" height="55" fill="%23dc2626"/><rect x="35" y="30" width="25" height="18" rx="2" fill="%2394a3b8"/></svg>';
+
+    const playerSVG = new Image();
+    playerSVG.src = 'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><circle cx="50" cy="50" r="40" fill="%230284c7"/><circle cx="50" cy="50" r="30" fill="%2338bdf8"/><circle cx="50" cy="50" r="12" fill="%23ffffff"/></svg>';
+
+    let score = 0, treesPlanted = 0, isGameOver = false, isPlaying = false;
+    const player = { x: 350, y: 225, size: 30, speed: 4 };
+    const trees = [], bulldozers = [], otherPlayers = [];
+
+    // Initialize multiplayer lobby avatars
+    for(let i = 0; i < 6; i++) {
+      otherPlayers.push({
+        x: Math.random() * (canvas.width - 40),
+        y: Math.random() * (canvas.height - 40),
+        dx: (Math.random() - 0.5) * 1.5,
+        dy: (Math.random() - 0.5) * 1.5
+      });
+    }
+
+    const keys = {};
+    window.addEventListener('keydown', e => {
+      keys[e.key] = true;
+      if (e.key === ' ' && isPlaying && !isGameOver) plantTree();
+    });
+    window.addEventListener('keyup', e => keys[e.key] = false);
+
+    function spawnBulldozer() {
+      if(!isPlaying || isGameOver) return;
+      bulldozers.push({ x: -60, y: Math.random() * (canvas.height - 40), w: 50, h: 32, speed: 2 + Math.random() * 2 });
+    }
+    setInterval(spawnBulldozer, 1800);
+
+    function plantTree() {
+      const overlap = trees.some(t => Math.hypot(t.x - player.x, t.y - player.y) < 20);
+      if(!overlap) {
+        trees.push({ x: player.x, y: player.y, w: 36, h: 36 });
+        score += 10;
+        treesPlanted += 1;
+        document.getElementById('score').innerText = score;
+        document.getElementById('trees').innerText = treesPlanted;
+      }
+    }
+
+    function update() {
+      if (!isPlaying || isGameOver) return;
+
+      if (keys['ArrowUp'] || keys['w']) player.y = Math.max(20, player.y - player.speed);
+      if (keys['ArrowDown'] || keys['s']) player.y = Math.min(canvas.height - 20, player.y + player.speed);
+      if (keys['ArrowLeft'] || keys['a']) player.x = Math.max(20, player.x - player.speed);
+      if (keys['ArrowRight'] || keys['d']) player.x = Math.min(canvas.width - 20, player.x + player.speed);
+
+      // Bulldozer movement & collisions
+      for (let i = bulldozers.length - 1; i >= 0; i--) {
+        const b = bulldozers[i];
+        b.x += b.speed;
+
+        if (Math.abs(player.x - (b.x + b.w/2)) < 25 && Math.abs(player.y - (b.y + b.h/2)) < 20) {
+          triggerGameOver();
+        }
+
+        for (let j = trees.length - 1; j >= 0; j--) {
+          const t = trees[j];
+          if (Math.abs(t.x - (b.x + b.w/2)) < 25 && Math.abs(t.y - (b.y + b.h/2)) < 20) {
+            trees.splice(j, 1);
+          }
+        }
+      }
+
+      otherPlayers.forEach(p => {
+        p.x += p.dx; p.y += p.dy;
+        if(p.x < 10 || p.x > canvas.width - 10) p.dx *= -1;
+        if(p.y < 10 || p.y > canvas.height - 10) p.dy *= -1;
+      });
+    }
+
+    function draw() {
+      // Ground state switching
+      ctx.fillStyle = isGameOver ? '#3b2416' : '#2d1f16';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      ctx.strokeStyle = isGameOver ? '#2d1a0e' : '#3d2b1f';
+      ctx.lineWidth = 1;
+      for(let x=0; x<canvas.width; x+=35) {
+        ctx.beginPath(); ctx.moveTo(x,0); ctx.lineTo(x,canvas.height); ctx.stroke();
+      }
+      for(let y=0; y<canvas.height; y+=35) {
+        ctx.beginPath(); ctx.moveTo(0,y); ctx.lineTo(canvas.width,y); ctx.stroke();
+      }
+
+      trees.forEach(t => ctx.drawImage(treeSVG, t.x - t.w/2, t.y - t.h/2, t.w, t.h));
+
+      otherPlayers.forEach(p => {
+        ctx.globalAlpha = 0.5;
+        ctx.drawImage(playerSVG, p.x - 12, p.y - 12, 24, 24);
+        ctx.globalAlpha = 1.0;
+      });
+
+      if (!isGameOver) {
+        ctx.drawImage(playerSVG, player.x - player.size/2, player.y - player.size/2, player.size, player.size);
+      }
+
+      bulldozers.forEach(b => ctx.drawImage(dozerSVG, b.x, b.y, b.w, b.h));
+    }
+
+    function gameLoop() {
+      update();
+      draw();
+      requestAnimationFrame(gameLoop);
+    }
+
+    function triggerGameOver() {
+      isGameOver = true;
+      document.getElementById('gameover-overlay').classList.remove('hidden');
+      document.getElementById('final-score').innerText = score;
+      document.getElementById('lb-your-score').innerText = score + ' pts';
+      localStorage.setItem('miyawaki_played', 'true');
+    }
+
+    document.getElementById('start-btn').addEventListener('click', () => {
+      if(localStorage.getItem('miyawaki_played') === 'true') {
+        alert("Single Attempt Rule: You have already completed your turn!");
+        return;
+      }
+      document.getElementById('start-overlay').classList.add('hidden');
+      isPlaying = true;
+    });
+
+    gameLoop();
+  </script>
+</body>
+</html>
